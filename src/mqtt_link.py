@@ -81,8 +81,10 @@ def monitor(seconds):
             dist = s.get("dist", -1)
             dist_text = f"{dist:5.1f} cm" if dist >= 0 else "  --- cm"
             mode = config.MODE_NAMES.get(s.get("mode"), s.get("mode"))
+            temp, hum = s.get("temp"), s.get("hum")
+            env_text = f"{temp:4.1f}°C {hum:3.0f}%" if temp is not None and hum is not None else "溫溼度讀取失敗"
             print(f"[{i + 1:3d}s] 模式 {mode:<4}  角度 {s.get('angle'):3d}°  距離 {dist_text}"
-                  f"  鎖定 {'是' if s.get('locked') else '否'}  入侵 {s.get('intrusions')} 次")
+                  f"  鎖定 {'是' if s.get('locked') else '否'}  入侵 {s.get('intrusions')} 次  {env_text}")
     except KeyboardInterrupt:
         print("\n手動停止監看。")
     finally:

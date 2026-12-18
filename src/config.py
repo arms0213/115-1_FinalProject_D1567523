@@ -18,7 +18,7 @@ DATA_DIR = "data"
 STATUS_CSV = DATA_DIR + "/status.csv"     # 每秒狀態紀錄
 ALERT_CSV = DATA_DIR + "/alerts.csv"      # 入侵事件紀錄
 
-STATUS_FIELDS = ["time", "mode", "dist", "angle", "tilt", "locked", "laser", "intrusions"]
+STATUS_FIELDS = ["time", "mode", "dist", "angle", "tilt", "locked", "laser", "intrusions", "temp", "hum"]
 ALERT_FIELDS = ["time", "angle", "dist", "count"]
 
 MODES = {"1": "scan", "2": "track", "3": "manual", "4": "stop"}
