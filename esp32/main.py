@@ -3,19 +3,38 @@ import network
 import socket
 import json
 import time
+import machine
+import ubinascii
+from umqtt.simple import MQTTClient
 
 print("System starting...")
 
-# === WiFi 設定 ===
-# True  = ESP32 自己開熱點（發表現場最穩，不用靠教室 WiFi）
-# False = 連到既有的 WiFi 基地台（寫法同講義 p.74）
-use_ap = True
+# === WiFi / MQTT 設定（帳密放在 wifi_config.py，不上傳 GitHub）===
+try:
+    import wifi_config
+    wifi_stations = wifi_config.wifi_stations
+    broker_addr = wifi_config.broker_addr
+    broker_port = wifi_config.broker_port
+    mqtt_user = wifi_config.mqtt_user
+    mqtt_pw = wifi_config.mqtt_pw
+    topic_base = wifi_config.topic_base
+except ImportError:
+    print("找不到 wifi_config.py，只開熱點模式（沒有 MQTT）")
+    wifi_stations = []
+    broker_addr = None
+    topic_base = "course/115-1/D0000000/desk"
 
+# 連不到 WiFi 時，ESP32 自己開熱點，手機網頁一樣能控制（發表現場的備案）
 ap_ssid = "ESP32-Turret"       # ESP32 熱點名稱
-ap_password = "12345678"       # 熱點密碼（至少 8 碼，請自行修改）
+ap_password = "12345678"       # 熱點密碼（至少 8 碼）
 
-wifi_stations = [ {"SSID": "家裡的WiFi", "PASSWD": "家裡的密碼"},
-                  {"SSID": "手機熱點名稱", "PASSWD": "手機熱點密碼"} ]
+# MQTT Topic 規劃（詳見 docs/topics.md）
+topic_status = (topic_base + "/status").encode()   # ESP32 → 每秒狀態
+topic_alert = (topic_base + "/alert").encode()     # ESP32 → 入侵事件
+topic_online = (topic_base + "/online").encode()   # ESP32 → 上線／離線（LWT）
+topic_cmd = (topic_base + "/cmd").encode()         # Dashboard → ESP32 指令
+status_interval = 1000         # ms，多久送一次狀態
+mqtt_retry = 10000             # ms，MQTT 斷線後多久重連一次
 
 # === Pin 定義 ===
 # 超音波 HC-SR04（Echo 經 10KΩ/20KΩ 分壓，同講義 p.81）
@@ -85,6 +104,13 @@ offsets = [-step, 0, step]   # 鎖定後在目標左、中、右各量一次
 probe = 0
 probe_results = []
 miss = 0              # 連續幾輪找不到目標
+
+intrusions = 0        # 開機後偵測到幾次入侵
+pending_alert = None  # 還沒送出去的入侵事件（dict）
+wifi_ok = False       # 有沒有連上 WiFi 基地台
+mqtt_client = None    # MQTT 連線，None = 還沒連上
+last_status = 0       # 上一次送狀態的時間（ms）
+last_mqtt_try = 0     # 上一次嘗試連 MQTT 的時間（ms）
 
 # === 連上 WiFi ===
 def start_ap():
@@ -212,6 +238,7 @@ def track_step():
             probe_results = []
             miss = 0
             print("鎖定目標！角度", lock_angle, "距離", int(dist), "cm")
+            record_intrusion(lock_angle, dist)
         return dist
 
     # 已鎖定：在目標的左、中、右各量一次，往最近的那邊轉
@@ -302,16 +329,30 @@ def save_calib():
         f.write(json.dumps({"trim": tilt_trim, "tmin": tilt_min, "tmax": tilt_max}))
     print("校正已儲存: 中心", tilt_trim, "範圍", tilt_min, "~", tilt_max)
 
-# === 處理手機送來的指令，例如 /cmd?mode=track 或 /cmd?tilt=80 ===
-def do_command(path):
+# === 記下一次入侵事件，等一下由 MQTT 送出 ===
+def record_intrusion(a, dist):
+    global intrusions, pending_alert
+    intrusions = intrusions + 1
+    pending_alert = {"angle": a, "dist": int(dist), "count": intrusions}
+
+# === 處理指令，例如 /cmd?mode=track 或 /cmd?tilt=80 ===
+# from_mqtt = True 表示指令是從網路（Node-RED／電腦）來的
+def do_command(path, from_mqtt=False):
     global mode, armed, fire_until, manual_pan, locked, muted, tilt_target
-    global tilt_trim, tilt_min, tilt_max
+    global tilt_trim, tilt_min, tilt_max, lock_dist
     query = path.split("?")[1]
     for pair in query.split("&"):
         if "=" not in pair:
             continue
         key, value = pair.split("=")
-        if key == "mode" and value in ("scan", "track", "manual", "stop"):
+        if from_mqtt and key in ("arm", "fire"):
+            # 安全設計：雷射只能在現場用手機網頁解除保險，遠端不能開雷射
+            print("遠端指令不能控制雷射，已忽略:", pair)
+            continue
+        if key == "lock":                    # 改警戒距離門檻（cm）
+            lock_dist = clamp(int(value), 10, 80)
+            print("警戒距離改成:", lock_dist, "cm")
+        elif key == "mode" and value in ("scan", "track", "manual", "stop"):
             if value != mode:
                 armed = False        # 換模式時雷射保險自動上鎖，比較安全
                 fire_until = time.ticks_ms()
@@ -390,15 +431,69 @@ def handle_web():
         pass
     client.close()
 
+# === MQTT：收到 Dashboard 送來的指令 ===
+def on_message(topic, msg):
+    print("收到指令:", msg)
+    try:
+        do_command("/cmd?" + msg.decode(), True)
+    except (ValueError, IndexError):
+        print("指令格式錯誤，已忽略")     # 例如 lock=abc，不讓程式當掉
+
+# === MQTT：連線（設定遺囑訊息 LWT，斷線時 Broker 自動發 offline）===
+def connect_mqtt():
+    global mqtt_client, last_mqtt_try
+    last_mqtt_try = time.ticks_ms()
+    try:
+        client_id = ubinascii.hexlify(machine.unique_id())
+        client = MQTTClient(client_id, broker_addr, port=broker_port,
+                            user=mqtt_user, password=mqtt_pw, keepalive=30)
+        client.set_callback(on_message)
+        client.set_last_will(topic_online, b"offline", retain=True, qos=1)
+        client.connect()
+        client.subscribe(topic_cmd, qos=1)
+        client.publish(topic_online, b"online", retain=True, qos=1)
+        mqtt_client = client
+        print("MQTT 連線成功:", broker_addr)
+    except OSError as e:
+        mqtt_client = None
+        print("MQTT 連線失敗，", mqtt_retry // 1000, "秒後重試:", e)
+
+# === MQTT：每一圈收指令、送入侵事件、每秒送狀態 ===
+def mqtt_step(dist):
+    global mqtt_client, pending_alert, last_status
+    if not wifi_ok:
+        return                       # 熱點模式沒有網路，不用 MQTT
+    if mqtt_client is None:
+        if time.ticks_diff(time.ticks_ms(), last_mqtt_try) > mqtt_retry:
+            connect_mqtt()
+        return
+    try:
+        mqtt_client.check_msg()      # 有指令就會呼叫 on_message，沒有就馬上回來
+        if pending_alert is not None:
+            mqtt_client.publish(topic_alert, json.dumps(pending_alert), qos=1)
+            pending_alert = None
+        now = time.ticks_ms()
+        if time.ticks_diff(now, last_status) > status_interval:
+            last_status = now
+            status = {"mode": mode, "dist": int(dist) if dist < max_range else -1,
+                      "angle": angle, "tilt": tilt, "locked": locked,
+                      "laser": laser.value(), "armed": armed, "muted": muted,
+                      "lock_dist": lock_dist, "intrusions": intrusions}
+            mqtt_client.publish(topic_status, json.dumps(status))
+    except OSError as e:
+        print("MQTT 斷線:", e)
+        mqtt_client = None           # 下一圈開始倒數重連，砲台照常運作
+
 # === 主程式 ===
-if use_ap:
+ip = None
+if len(wifi_stations) > 0:
+    ip = connect_station()
+if ip is None:
+    print("連不到 WiFi，改開熱點（只有手機網頁，沒有 MQTT）")
     ip = start_ap()
 else:
-    ip = connect_station()
-
-if ip is None:
-    print("WiFi 連線失敗，請檢查 wifi_stations 設定")
-    raise SystemExit
+    wifi_ok = True
+    connect_mqtt()
 
 # 讀入網頁檔（index.html 要一起上傳到 ESP32）
 with open("index.html") as f:
@@ -460,6 +555,7 @@ try:
 
         relax_servos()
         handle_web()
+        mqtt_step(dist)
 
 except KeyboardInterrupt:
     print("Interrupted by user via REPL.")
@@ -470,4 +566,10 @@ finally:
     set_color(0, 0, 0)
     set_servo(pan_servo, 90)         # 停止時轉回正中間
     server.close()
+    if mqtt_client is not None:
+        try:
+            mqtt_client.publish(topic_online, b"offline", retain=True, qos=1)
+            mqtt_client.disconnect()
+        except OSError:
+            pass
     print("System stopped safely.")
