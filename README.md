@@ -50,7 +50,7 @@
 
 ![圖 2 系統架構圖](docs/architecture.png)
 
-- ESP32 連 WiFi → MQTT Broker `broker.emqx.io:1883` → Node-RED `:1880` 與電腦端 Python
+- ESP32 連 WiFi → 課堂 MQTT Broker `mqtt.clearsky.idv.tw:1883`（要帳密，client ID 與 topic 規則見 topics.md） → Node-RED `:1880` 與電腦端 Python
 - 手機在同一個網路直接連 ESP32 的 IP（連不到 WiFi 時 ESP32 自己開熱點 `ESP32-Turret`）
 - Topic、QoS、Retain 的設計原因與失敗處理：見 [docs/topics.md](docs/topics.md)
 
@@ -75,6 +75,7 @@ video/        示範影片 demo.mp4（不上傳 GitHub，壓縮檔內才有）
 3. 重開 ESP32，Thonny 會印出 IP，手機瀏覽器打開 `http://那個IP`
 
 ### 電腦端 Python（需要先安裝 [uv](https://docs.astral.sh/uv/)）
+先把 `src/mqtt_secret.example.py` 複製成 `src/mqtt_secret.py`，填入課堂 Broker 帳密（不會上傳 GitHub）。
 ```bash
 cd src
 uv sync            # 依照 uv.lock 安裝 paho-mqtt、numpy、matplotlib
@@ -85,8 +86,9 @@ uv run ../tests/test_storage.py   # 自動化測試
 
 ### Node-RED
 1. 安裝 Dashboard：在 `~/.node-red` 執行 `npm install node-red-dashboard`
-2. `node-red` 啟動 → 打開 `http://127.0.0.1:1880` → 右上選單 **匯入** → 選 `node-red/flow.json` → **部署**
-3. 打開 `http://127.0.0.1:1880/ui` 看 Dashboard
+2. `node-red` 啟動 → 打開 `http://127.0.0.1:1880` → 右上選單 **匯入** → 選 `node-red/flow.json`
+3. 雙擊任一個 MQTT 節點 → Broker「課堂 Broker（clearsky）」的鉛筆 → **安全性** 填入帳密 → **部署**（flow.json 不含密碼）
+4. 打開 `http://127.0.0.1:1880/ui` 看 Dashboard
 
 ## 7. 測試（Proof）
 

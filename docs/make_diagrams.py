@@ -41,7 +41,7 @@ def architecture():
     ax.axis("off")
     box(ax, 0.2, 2.2, 3.0, 3.4, "ESP32 砲台", ["MicroPython", "HC-SR04 超音波（感測）", "SG90 ×2 雲台（致動）",
         "雷射＋XY-MOS（致動）", "RGB 燈、蜂鳴器", "網頁伺服器 :80"], "#d9f2d9")
-    box(ax, 4.6, 2.2, 3.0, 3.4, "MQTT Broker", ["broker.emqx.io", "TCP 1883", "", "status  QoS0", "alert   QoS1",
+    box(ax, 4.6, 2.2, 3.0, 3.4, "MQTT Broker", ["mqtt.clearsky.idv.tw", "TCP 1883", "", "status  QoS0", "alert   QoS1",
         "online  QoS1 retain(LWT)", "cmd     QoS1"], "#fff2cc")
     box(ax, 9.4, 3.6, 3.4, 2.4, "Node-RED :1880", ["Dashboard /ui", "距離儀表、趨勢圖、", "入侵通知、遠端按鈕"], "#dae8fc")
     box(ax, 9.4, 0.3, 3.4, 2.6, "電腦 Python（uv）", ["src/main.py 文字選單", "記錄 csv、統計、", "matplotlib 統計圖"], "#e1d5e7")
