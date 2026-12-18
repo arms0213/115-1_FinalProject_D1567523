@@ -1,0 +1,13 @@
+[project]
+name = "desk-guard"
+version = "0.1.0"
+description = "書桌入侵警戒砲台：電腦端 MQTT 紀錄、統計與遠端控制"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "paho-mqtt>=2.2.0",
+]
+
+[tool.uv]
+package = false
