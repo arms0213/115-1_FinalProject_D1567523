@@ -243,7 +243,8 @@ function update() {
     document.getElementById("range-v").textContent = j.tmin + "~" + j.tmax;
     var names = { scan: "掃描", track: "自動追蹤", manual: "手動遙控", stop: "已停止" };
     document.getElementById("info").textContent =
-      "模式 " + names[j.mode] + "　角度 " + j.a + "°　距離 " + (cur > 0 ? cur + " cm" : "--");
+      "模式 " + names[j.mode] + "　角度 " + j.a + "°　距離 " + (cur > 0 ? cur + " cm" : "--") +
+      "　🌡 " + (j.temp == null ? "--" : j.temp + "°C") + "　💧 " + (j.hum == null ? "--" : j.hum + "%");
     var w = "";
     if (j.laser) w = "🔴 雷射發射中";
     else if (j.mode == "track" && j.locked) w = "🎯 已鎖定目標 @ " + j.lock + "°" + (j.armed ? "" : "（保險未解除）");

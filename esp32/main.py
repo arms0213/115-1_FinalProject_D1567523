@@ -5,6 +5,7 @@ import json
 import time
 import machine
 import ubinascii
+import dht
 from umqtt.simple import MQTTClient
 
 print("System starting...")
@@ -58,6 +59,9 @@ b = Pin(21, Pin.OUT)  # 藍色
 buzzer = PWM(Pin(25))
 buzzer.duty(0)
 
+# DHT11 溫溼度感測器（DATA 接 GPIO4，同講義 09-1）
+dht_sensor = dht.DHT11(Pin(4))
+
 # 手動停止按鍵（GPIO 0 = BOOT 鍵）
 stop_button = Pin(0, Pin.IN, Pin.PULL_UP)
 
@@ -77,6 +81,7 @@ ping_gap = 50         # ms，超音波兩次量測至少間隔這麼久，避免
 pan_speed = 6         # 手動/停止時，水平每圈最多轉幾度（慢慢轉，底座比較不會被甩動）
 tilt_speed = 3        # 俯仰每圈最多轉幾度
 relax_ms = 800        # 馬達停在同一個角度超過這麼久（ms）就放鬆，避免一直滋滋叫
+dht_interval = 2000   # ms，DHT11 最快 1 秒讀一次，這裡 2 秒讀一次比較穩
 relax_tilt = False    # 俯仰馬達要撐住頂板的重量，不放鬆（True = 停住後放鬆，會變得軟軟的）
 
 # === 狀態變數 ===
@@ -111,6 +116,9 @@ wifi_ok = False       # 有沒有連上 WiFi 基地台
 mqtt_client = None    # MQTT 連線，None = 還沒連上
 last_status = 0       # 上一次送狀態的時間（ms）
 last_mqtt_try = 0     # 上一次嘗試連 MQTT 的時間（ms）
+temperature = None    # 最新溫度（°C），None = 還沒讀到或讀取失敗
+humidity = None       # 最新濕度（%）
+last_dht = 0          # 上一次讀 DHT11 的時間（ms）
 
 # === 連上 WiFi ===
 def start_ap():
@@ -167,6 +175,21 @@ def get_distance():
     if distance < 2:
         return 999                   # 小於 2 cm 是雜訊（HC-SR04 量不到這麼近）
     return distance
+
+# === DHT11 溫溼度（每 2 秒讀一次；讀取失敗就設成 None，不讓程式當掉）===
+def read_dht():
+    global temperature, humidity, last_dht
+    if time.ticks_diff(time.ticks_ms(), last_dht) < dht_interval:
+        return
+    last_dht = time.ticks_ms()
+    try:
+        dht_sensor.measure()
+        temperature = dht_sensor.temperature()
+        humidity = dht_sensor.humidity()
+    except OSError:
+        temperature = None           # 感測器沒接好、讀取逾時
+        humidity = None
+        print("DHT11 讀取失敗")
 
 # === 伺服馬達轉到指定角度 ===
 def set_servo(servo, a):
@@ -419,7 +442,8 @@ def handle_web():
                                "locked": locked, "lock": lock_angle,
                                "laser": laser.value(), "tilt": tilt,
                                "tilt_t": tilt_target, "tmin": tilt_min, "tmax": tilt_max,
-                               "muted": muted, "trim": tilt_trim})
+                               "muted": muted, "trim": tilt_trim,
+                               "temp": temperature, "hum": humidity})
             client.sendall("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                            "Connection: close\r\n\r\n")
             client.sendall(body)
@@ -478,7 +502,8 @@ def mqtt_step(dist):
             status = {"mode": mode, "dist": int(dist) if dist < max_range else -1,
                       "angle": angle, "tilt": tilt, "locked": locked,
                       "laser": laser.value(), "armed": armed, "muted": muted,
-                      "lock_dist": lock_dist, "intrusions": intrusions}
+                      "lock_dist": lock_dist, "intrusions": intrusions,
+                      "temp": temperature, "hum": humidity}
             mqtt_client.publish(topic_status, json.dumps(status))
     except OSError as e:
         print("MQTT 斷線:", e)
@@ -553,6 +578,7 @@ try:
             set_color(0, 1, 0)                     # 掃描中 = 綠燈
             buzzer.duty(0)
 
+        read_dht()
         relax_servos()
         handle_web()
         mqtt_step(dist)
