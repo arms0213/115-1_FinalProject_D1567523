@@ -1,0 +1,19 @@
+# 真正的 Wi-Fi / Broker 帳密，不上傳（範例請看 esp32/wifi_config.example.py）
+esp32/wifi_config.py
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# 執行時產生的紀錄檔與圖表
+src/data/
+*.log
+
+# 影片太大不放 GitHub（壓縮檔裡才有）
+video/*.mp4
+
+# 系統檔
+.DS_Store
+Thumbs.db

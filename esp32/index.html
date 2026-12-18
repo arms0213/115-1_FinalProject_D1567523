@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>ESP32 雷射追蹤砲台</title>
+<style>
+  body { margin: 0; background: #000; color: #3f3; font-family: monospace; text-align: center;
+         -webkit-user-select: none; user-select: none; }
+  h1 { font-size: 19px; margin: 10px 0 4px; letter-spacing: 2px; }
+  #info { font-size: 14px; margin: 4px 0; }
+  #warn { color: #f33; font-weight: bold; height: 22px; font-size: 17px; }
+  canvas { display: block; margin: 0 auto; }
+  .panel { max-width: 640px; margin: 8px auto; padding: 0 8px; }
+  .row { display: flex; gap: 6px; margin: 8px 0; }
+  button { flex: 1; padding: 12px 0; font-size: 16px; font-family: monospace; border-radius: 8px;
+           border: 2px solid #1a7a1a; background: #031; color: #3f3; }
+  button.on { background: #3f3; color: #000; font-weight: bold; }
+  #arm.on { background: #f33; border-color: #f33; color: #fff; }
+  #fire { background: #300; border-color: #a22; color: #f66; font-size: 22px; padding: 22px 0; }
+  #fire.on { background: #f33; color: #fff; }
+  #fire:disabled { opacity: 0.35; }
+  label { display: block; text-align: left; font-size: 14px; margin-top: 8px; }
+  input[type=range] { width: 100%; height: 30px; accent-color: #3f3; }
+  #manual { display: none; }
+  #m-stop { background: #402; border-color: #c3c; color: #f8f; font-size: 20px; padding: 16px 0; }
+  #m-stop.on { background: #c3c; color: #fff; }
+  .dim { color: #1a7a1a; font-size: 12px; }
+  details { border: 1px solid #1a7a1a; border-radius: 8px; padding: 6px 8px; margin: 10px 0; text-align: left; }
+  summary { font-size: 16px; padding: 4px 0; }
+  .calib button { font-size: 14px; padding: 10px 0; }
+  .calib p { font-size: 13px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>ESP32 雷射追蹤砲台</h1>
+<div id="info">連線中...</div>
+<div id="warn"></div>
+<canvas id="radar"></canvas>
+
+<div class="panel">
+  <div class="row">
+    <button id="m-scan" onclick="setMode('scan')">掃描</button>
+    <button id="m-track" onclick="setMode('track')">自動追蹤</button>
+    <button id="m-manual" onclick="setMode('manual')">手動遙控</button>
+  </div>
+  <div class="row">
+    <button id="m-stop" onclick="setMode('stop')">⏹ 停止</button>
+  </div>
+  <div class="row">
+    <button id="arm" onclick="toggleArm()">🔒 雷射保險：上鎖</button>
+  </div>
+  <div class="row">
+    <button id="mute" onclick="toggleMute()">🔇 靜音中</button>
+  </div>
+
+  <label>俯仰角 <span id="tilt-v">90</span>°</label>
+  <input type="range" id="tilt" min="60" max="100" value="90" oninput="sendSlider('tilt', this.value)">
+
+  <div id="manual">
+    <label>水平角 <span id="pan-v">90</span>°（往左拉 = 往左轉）</label>
+    <input type="range" id="pan" min="0" max="180" value="90" oninput="sendSlider('pan', 180 - this.value)">
+    <div class="row">
+      <button id="fire" disabled>按住發射</button>
+    </div>
+  </div>
+  <details class="calib">
+    <summary>🔧 俯仰校正</summary>
+    <p>① 中心：滑桿拉到 90°，頂板不水平就按 −1 / +1 調到水平。目前校正值 <b id="trim-v">0</b></p>
+    <div class="row">
+      <button onclick="send('trim=-1')">中心 −1</button>
+      <button onclick="send('trim=1')">中心 +1</button>
+    </div>
+    <p>② 範圍：先按「放寬範圍」，再把滑桿<b>慢慢</b>往一邊拉，快碰到東西時按對應的按鈕（會自動往內縮 3°）。目前範圍 <b id="range-v">60~100</b>°</p>
+    <div class="row">
+      <button onclick="send('wide=1')">放寬範圍（量測用）</button>
+    </div>
+    <div class="row">
+      <button onclick="send('setmin=1')">設為下限（滑桿左端）</button>
+      <button onclick="send('setmax=1')">設為上限（滑桿右端）</button>
+    </div>
+    <p class="dim">校正結果會存在 ESP32 裡，重新開機也會記得。</p>
+  </details>
+  <div class="dim">綠點 = 偵測到的物體　紅點 = 進入鎖定距離　十字 = 鎖定目標<br>
+    ⚠ 雷射請勿對準人或動物的眼睛</div>
+</div>
+
+<script>
+var cv = document.getElementById("radar");
+var ctx = cv.getContext("2d");
+var W, H, CX, CY, R;
+var data = null;
+var mode = "scan", armed = false, muted = true;
+
+function resize() {
+  W = Math.min(window.innerWidth - 10, 640);
+  H = Math.round(W * 0.56);
+  cv.width = W; cv.height = H;
+  CX = W / 2; CY = H - 18; R = Math.min(W / 2 - 10, H - 28);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+}
+window.onresize = resize;
+resize();
+
+// 角度 0° 在右邊、180° 在左邊（跟伺服馬達轉向一致）
+function pos(angle, ratio) {
+  var t = angle * Math.PI / 180;
+  return [CX + R * ratio * Math.cos(t), CY - R * ratio * Math.sin(t)];
+}
+
+function drawGrid(maxRange) {
+  ctx.strokeStyle = "#0a4d0a"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#1a9a1a"; ctx.font = "11px monospace";
+  for (var i = 1; i <= 4; i++) {
+    ctx.beginPath(); ctx.arc(CX, CY, R * i / 4, Math.PI, 2 * Math.PI); ctx.stroke();
+    ctx.fillText(Math.round(maxRange * i / 4) + "cm", CX + 4, CY - R * i / 4 + 12);
+  }
+  for (var a = 0; a <= 180; a += 30) {
+    var p = pos(a, 1);
+    ctx.beginPath(); ctx.moveTo(CX, CY); ctx.lineTo(p[0], p[1]); ctx.stroke();
+    ctx.fillText(a + "°", p[0] - (a > 90 ? 26 : 0), p[1] + (a == 0 || a == 180 ? 14 : -2));
+  }
+}
+
+function draw() {
+  ctx.fillStyle = "rgba(0, 0, 0, 0.18)";   // 留下掃描殘影
+  ctx.fillRect(0, 0, W, H);
+  if (!data) return;
+  drawGrid(data.max);
+
+  for (var i = 0; i < data.d.length; i++) {
+    var d = data.d[i];
+    if (d <= 0) continue;
+    var p = pos(i * data.step, d / data.max);
+    ctx.fillStyle = d < data.alarm ? "#f33" : "#3f3";
+    ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  // 掃描線（發射中變紅）
+  var e = pos(data.a, 1);
+  ctx.strokeStyle = data.laser ? "#f33" : "#5f5"; ctx.lineWidth = data.laser ? 4 : 3;
+  ctx.beginPath(); ctx.moveTo(CX, CY); ctx.lineTo(e[0], e[1]); ctx.stroke();
+
+  // 鎖定十字準星
+  if (data.mode == "track" && data.locked) {
+    var ld = data.d[Math.round(data.lock / data.step)];
+    var c = pos(data.lock, ld > 0 ? ld / data.max : 0.5);
+    ctx.strokeStyle = "#f33"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(c[0], c[1], 14, 0, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(c[0] - 22, c[1]); ctx.lineTo(c[0] + 22, c[1]);
+    ctx.moveTo(c[0], c[1] - 22); ctx.lineTo(c[0], c[1] + 22);
+    ctx.stroke();
+  }
+}
+
+function send(q) { return fetch("/cmd?" + q).catch(function () {}); }
+
+// 換模式時雷射保險會自動上鎖（ESP32 那邊也一樣）
+function setMode(m) { if (m != mode) armed = false; mode = m; send("mode=" + m); showUI(); }
+
+function toggleArm() {
+  if (mode == "stop") return;          // 停止中不能解除保險
+  armed = !armed; send("arm=" + (armed ? 1 : 0)); showUI();
+}
+
+function toggleMute() { muted = !muted; send("mute=" + (muted ? 1 : 0)); showUI(); }
+
+// 滑桿不要每動一下就送，最多 0.15 秒送一次
+var pending = {}, timer = null;
+function sendSlider(key, value) {
+  pending[key] = value;
+  if (key == "tilt") document.getElementById("tilt-v").textContent = value;
+  if (key == "pan") document.getElementById("pan-v").textContent = value;
+  if (timer) return;
+  timer = setTimeout(function () {
+    var q = [];
+    for (var k in pending) q.push(k + "=" + pending[k]);
+    pending = {}; timer = null;
+    send(q.join("&"));
+  }, 150);
+}
+
+// 發射鍵：按住時每 0.4 秒送一次 fire=1，放開立刻送 fire=0
+var fireTimer = null;
+var fireBtn = document.getElementById("fire");
+function fireStart(ev) {
+  ev.preventDefault();
+  if (fireBtn.disabled || fireTimer) return;
+  fireBtn.classList.add("on");
+  send("fire=1");
+  fireTimer = setInterval(function () { send("fire=1"); }, 400);
+}
+function fireStop() {
+  if (!fireTimer) return;
+  clearInterval(fireTimer); fireTimer = null;
+  fireBtn.classList.remove("on");
+  send("fire=0");
+}
+fireBtn.addEventListener("pointerdown", fireStart);
+fireBtn.addEventListener("pointerup", fireStop);
+fireBtn.addEventListener("pointerleave", fireStop);
+fireBtn.addEventListener("pointercancel", fireStop);
+
+function showUI() {
+  ["scan", "track", "manual", "stop"].forEach(function (m) {
+    document.getElementById("m-" + m).className = (m == mode) ? "on" : "";
+  });
+  var arm = document.getElementById("arm");
+  arm.className = armed ? "on" : "";
+  arm.disabled = (mode == "stop");
+  arm.textContent = armed ? "🔓 雷射保險：已解除" : "🔒 雷射保險：上鎖";
+  var mu = document.getElementById("mute");
+  mu.className = muted ? "" : "on";
+  mu.textContent = muted ? "🔇 靜音中（按一下開啟聲音）" : "🔊 聲音開啟（按一下靜音）";
+  document.getElementById("manual").style.display = (mode == "manual") ? "block" : "none";
+  fireBtn.disabled = !armed;
+  if (!armed) fireStop();
+}
+
+var first = true;
+function update() {
+  fetch("/data").then(function (r) { return r.json(); }).then(function (j) {
+    data = j;
+    if (first) {        // 第一次連上時，按鈕和滑桿同步成 ESP32 目前的狀態
+      first = false;
+      mode = j.mode; armed = j.armed; muted = j.muted;
+      var t = document.getElementById("tilt");
+      t.min = j.tmin; t.max = j.tmax; t.value = j.tilt_t;
+      document.getElementById("tilt-v").textContent = j.tilt_t;
+      showUI();
+    }
+    var cur = j.d[Math.round(j.a / j.step)];
+    // ESP32 自己把保險上鎖時（例如別支手機切了模式），畫面也跟著同步
+    if (j.mode != mode || j.armed != armed) { mode = j.mode; armed = j.armed; showUI(); }
+    // 校正後滑桿範圍跟著更新
+    var ts = document.getElementById("tilt");
+    if (ts.min != j.tmin || ts.max != j.tmax) {
+      ts.min = j.tmin; ts.max = j.tmax;
+      if (!pending.tilt) { ts.value = j.tilt_t; document.getElementById("tilt-v").textContent = j.tilt_t; }
+    }
+    document.getElementById("trim-v").textContent = (j.trim > 0 ? "+" : "") + j.trim;
+    document.getElementById("range-v").textContent = j.tmin + "~" + j.tmax;
+    var names = { scan: "掃描", track: "自動追蹤", manual: "手動遙控", stop: "已停止" };
+    document.getElementById("info").textContent =
+      "模式 " + names[j.mode] + "　角度 " + j.a + "°　距離 " + (cur > 0 ? cur + " cm" : "--");
+    var w = "";
+    if (j.laser) w = "🔴 雷射發射中";
+    else if (j.mode == "track" && j.locked) w = "🎯 已鎖定目標 @ " + j.lock + "°" + (j.armed ? "" : "（保險未解除）");
+    document.getElementById("warn").textContent = w;
+  }).catch(function () {
+    document.getElementById("info").textContent = "與 ESP32 連線中斷，重試中...";
+  }).then(function () {
+    setTimeout(update, 150);
+  });
+}
+
+showUI();
+setInterval(draw, 50);
+update();
+</script>
+</body>
+</html>
