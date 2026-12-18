@@ -57,10 +57,19 @@ def on_message(client, userdata, msg):
 
 
 def make_client():
-    """建立 MQTT 客戶端（paho-mqtt 2.x 的寫法）。"""
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    """建立 MQTT 客戶端（paho-mqtt 2.x 的寫法），用課堂規定的 client ID 和帳密。"""
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=config.CLIENT_ID)
+    if config.MQTT_USER is not None:
+        client.username_pw_set(config.MQTT_USER, config.MQTT_PW)
     client.on_message = on_message
+    client.on_connect = on_connect
     return client
+
+
+def on_connect(client, userdata, flags, reason_code, properties=None):
+    """Broker 回覆登入結果；帳密錯誤時印出原因（不然會以為有連上）。"""
+    if reason_code.is_failure:
+        print(f"\n❌ Broker 拒絕登入：{reason_code}（請檢查 mqtt_secret.py 的帳密）")
 
 
 def monitor(seconds):

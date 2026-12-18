@@ -6,11 +6,11 @@
 wifi_stations = [ {"SSID": "你的WiFi名稱", "PASSWD": "你的WiFi密碼"},
                   {"SSID": "手機熱點名稱", "PASSWD": "手機熱點密碼"} ]
 
-# MQTT Broker（公用 Broker 不用帳密，填 None）
-broker_addr = "broker.emqx.io"
+# MQTT Broker（課堂 Broker 的帳密請問老師；公用 Broker 不用帳密就填 None）
+broker_addr = "mqtt.clearsky.idv.tw"
 broker_port = 1883
-mqtt_user = None
-mqtt_pw = None
+mqtt_user = "課堂帳號"
+mqtt_pw = "課堂密碼"
 
-# Topic 前綴：course/115-1/學號/desk
-topic_base = "course/115-1/D1234567/desk"
+# 學號：當作 MQTT client ID 和 topic 開頭（D1234567/aita/esp32/desk/...）
+student_id = "D1234567"

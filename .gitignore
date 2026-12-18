@@ -17,3 +17,6 @@ video/*.mp4
 # 系統檔
 .DS_Store
 Thumbs.db
+
+# 電腦端的 MQTT 帳密（範例請看 src/mqtt_secret.example.py）
+src/mqtt_secret.py

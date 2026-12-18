@@ -1,18 +1,28 @@
 """config.py：電腦端程式的設定（Broker、Topic、檔案位置）。
 
-公用 Broker 不需要帳密，所以這裡沒有密碼。
-如果改用有帳密的 Broker，請不要把密碼寫在這裡上傳 GitHub。
+課堂 Broker 要帳密，帳密放在 mqtt_secret.py（已列入 .gitignore，不上傳 GitHub）。
 """
 
-BROKER = "broker.emqx.io"
+BROKER = "mqtt.clearsky.idv.tw"
 PORT = 1883
 
+try:
+    import mqtt_secret
+    MQTT_USER = mqtt_secret.MQTT_USER
+    MQTT_PW = mqtt_secret.MQTT_PW
+except ImportError:
+    print("⚠ 找不到 mqtt_secret.py：請把 mqtt_secret.example.py 複製成 mqtt_secret.py 並填入帳密")
+    MQTT_USER = None
+    MQTT_PW = None
+
 STUDENT_ID = "D1567523"
-TOPIC_BASE = f"course/115-1/{STUDENT_ID}/desk"
+# 課堂 Broker 規定：每個連線的 client ID 不能重複，而且只能發布到「client ID/aita/esp32/...」底下
+CLIENT_ID = STUDENT_ID + "-pc"                     # ESP32 用 D1567523，Node-RED 用 D1567523-nr
+TOPIC_BASE = f"{STUDENT_ID}/aita/esp32/desk"
 TOPIC_STATUS = TOPIC_BASE + "/status"     # ESP32 → 每秒狀態
 TOPIC_ALERT = TOPIC_BASE + "/alert"       # ESP32 → 入侵事件
 TOPIC_ONLINE = TOPIC_BASE + "/online"     # ESP32 → online / offline（LWT）
-TOPIC_CMD = TOPIC_BASE + "/cmd"           # 電腦 / Dashboard → ESP32
+TOPIC_CMD = f"{CLIENT_ID}/aita/esp32/desk/cmd"     # 電腦 → ESP32
 
 DATA_DIR = "data"
 STATUS_CSV = DATA_DIR + "/status.csv"     # 每秒狀態紀錄

@@ -3,8 +3,6 @@ import network
 import socket
 import json
 import time
-import machine
-import ubinascii
 import dht
 from umqtt.simple import MQTTClient
 
@@ -18,22 +16,27 @@ try:
     broker_port = wifi_config.broker_port
     mqtt_user = wifi_config.mqtt_user
     mqtt_pw = wifi_config.mqtt_pw
-    topic_base = wifi_config.topic_base
+    student_id = wifi_config.student_id
 except ImportError:
     print("找不到 wifi_config.py，只開熱點模式（沒有 MQTT）")
     wifi_stations = []
     broker_addr = None
-    topic_base = "course/115-1/D0000000/desk"
+    student_id = "D0000000"
 
 # 連不到 WiFi 時，ESP32 自己開熱點，手機網頁一樣能控制（發表現場的備案）
 ap_ssid = "ESP32-Turret"       # ESP32 熱點名稱
 ap_password = "12345678"       # 熱點密碼（至少 8 碼）
 
 # MQTT Topic 規劃（詳見 docs/topics.md）
+# 課堂 Broker 的規定：client ID 用學號，而且只能發布到「client ID/aita/esp32/...」底下
+mqtt_client_id = student_id
+topic_base = student_id + "/aita/esp32/desk"
 topic_status = (topic_base + "/status").encode()   # ESP32 → 每秒狀態
 topic_alert = (topic_base + "/alert").encode()     # ESP32 → 入侵事件
 topic_online = (topic_base + "/online").encode()   # ESP32 → 上線／離線（LWT）
-topic_cmd = (topic_base + "/cmd").encode()         # Dashboard → ESP32 指令
+# 指令由 Node-RED（學號-nr）和電腦端（學號-pc）各自發布，ESP32 兩個都訂閱
+topic_cmds = [(student_id + "-nr/aita/esp32/desk/cmd").encode(),
+              (student_id + "-pc/aita/esp32/desk/cmd").encode()]
 status_interval = 1000         # ms，多久送一次狀態
 mqtt_retry = 10000             # ms，MQTT 斷線後多久重連一次
 
@@ -468,13 +471,13 @@ def connect_mqtt():
     global mqtt_client, last_mqtt_try
     last_mqtt_try = time.ticks_ms()
     try:
-        client_id = ubinascii.hexlify(machine.unique_id())
-        client = MQTTClient(client_id, broker_addr, port=broker_port,
+        client = MQTTClient(mqtt_client_id, broker_addr, port=broker_port,
                             user=mqtt_user, password=mqtt_pw, keepalive=30)
         client.set_callback(on_message)
         client.set_last_will(topic_online, b"offline", retain=True, qos=1)
         client.connect()
-        client.subscribe(topic_cmd, qos=1)
+        for t in topic_cmds:
+            client.subscribe(t, qos=1)
         client.publish(topic_online, b"online", retain=True, qos=1)
         mqtt_client = client
         print("MQTT 連線成功:", broker_addr)
