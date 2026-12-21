@@ -44,8 +44,12 @@ boot_button = Pin(0, Pin.IN, Pin.PULL_UP)   # BOOT 鍵：沒按是 1，按下是
 
 # === 閾值設定 ===
 max_range = 100        # cm，超過這個距離就當作沒有物體
-step = 3               # 水平馬達每次轉幾度
-tilt_angle = 90        # 俯仰固定角度，頂板不平時改這個數字
+step = 3               # 每轉幾度量一次距離
+pan_min = 45           # 水平最小角度，範圍不要太大，架子才不會晃
+pan_max = 135          # 水平最大角度
+turn_delay = 30        # ms，每轉 1 度等多久，數字越大轉得越慢
+find_step = 15         # 目標不見時，往左右各找幾度
+tilt_angle = 69        # 俯仰固定角度，頂板不平時改這個數字
 servo_min = 26         # 馬達 0 度時的 duty
 servo_max = 123        # 馬達 180 度時的 duty
 
@@ -53,7 +57,8 @@ servo_max = 123        # 馬達 180 度時的 duty
 mode = "scan"          # scan = 掃描、track = 警戒追蹤、stop = 停止
 lock_dist = 40         # cm，警戒距離，比這個近就鎖定
 angle = 90             # 目前水平角度
-direction = 1          # 1 = 往 180 度轉，-1 = 往 0 度轉
+pan_now = 90           # 水平馬達現在真正停在幾度
+direction = 1          # 1 = 角度變大，-1 = 角度變小
 locked = False         # 有沒有鎖定目標
 miss = 0               # 鎖定後連續幾次找不到目標
 armed = False          # 雷射保險：False = 上鎖，True = 解除
@@ -138,11 +143,22 @@ def set_color(red, green, blue):
     g.value(green)
     b.value(blue)
 
+# === 水平馬達慢慢轉到角度 a，一次 1 度，架子才不會晃 ===
+def move_pan(a):
+    global pan_now
+    while pan_now != a:
+        if pan_now < a:
+            pan_now = pan_now + 1
+        else:
+            pan_now = pan_now - 1
+        set_servo(pan_servo, pan_now)
+        time.sleep_ms(turn_delay)
+
 # === 水平馬達轉到角度 a，再量距離 ===
 # 回傳：距離（cm）
 def measure_at(a):
-    set_servo(pan_servo, a)
-    time.sleep_ms(50)                      # 等馬達轉到，也避免收到上一次的回音
+    move_pan(a)
+    time.sleep_ms(50)                      # 等馬達停穩，也避免收到上一次的回音
     return get_distance()
 
 # === 掃描：量一次，再把角度移到下一格 ===
@@ -151,11 +167,11 @@ def scan_step():
     global angle, direction
     dist = measure_at(angle)
     angle = angle + step * direction
-    if angle >= 180:                       # 碰到邊界就往回轉
-        angle = 180
+    if angle >= pan_max:                   # 碰到邊界就往回轉
+        angle = pan_max
         direction = -1
-    elif angle <= 0:
-        angle = 0
+    elif angle <= pan_min:
+        angle = pan_min
         direction = 1
     return dist
 
@@ -175,25 +191,28 @@ def track_step():
             print("鎖定目標！角度", angle, "距離", int(dist), "cm")
         return dist
 
-    # 已經鎖定：左、中、右各量一次，找出最近的方向
-    best_dist = 999
-    best_angle = angle
-    for a in [angle - step, angle, angle + step]:
-        if a < 0 or a > 180:
-            continue                       # 超出馬達範圍就跳過
-        dist = measure_at(a)
-        if dist < best_dist:
-            best_dist = dist
-            best_angle = a
-    if best_dist < lock_dist:              # 還在警戒距離內 → 轉過去
-        angle = best_angle
+    # 已經鎖定：先量正前方，目標還在就不動
+    dist = measure_at(angle)
+    if dist < lock_dist:
         miss = 0
-    else:                                  # 連續 3 次找不到 → 回到掃描
-        miss = miss + 1
-        if miss >= 3:
-            locked = False
-            print("目標消失，回到掃描")
-    return best_dist
+        return dist
+
+    # 正前方沒有了：往左右各找一次，找到就轉過去
+    for a in [angle - find_step, angle + find_step]:
+        if a < pan_min or a > pan_max:
+            continue                       # 超出範圍就跳過
+        dist = measure_at(a)
+        if dist < lock_dist:
+            angle = a
+            miss = 0
+            return dist
+
+    # 左右也沒有：連續 3 次找不到 → 回到掃描
+    miss = miss + 1
+    if miss >= 3:
+        locked = False
+        print("目標消失，回到掃描")
+    return 999
 
 # === 停止：慢慢轉回中間，到了就讓馬達休息 ===
 # 回傳：固定 999，代表沒有物體
@@ -201,10 +220,10 @@ def stop_step():
     global angle
     if angle > 90:
         angle = angle - step
-        set_servo(pan_servo, angle)
+        move_pan(angle)
     elif angle < 90:
         angle = angle + step
-        set_servo(pan_servo, angle)
+        move_pan(angle)
     else:
         pan_servo.duty(0)                  # duty 0 = 不送訊號，馬達不會一直出聲
     time.sleep_ms(50)
@@ -298,6 +317,7 @@ else:
     print("連不到 WiFi，砲台照常掃描，但是沒有通知")
 
 set_servo(tilt_servo, tilt_angle)          # 俯仰固定在這個角度
+set_servo(pan_servo, pan_now)              # 水平先轉到中間
 print("Turret ready. 按 BOOT 鍵可以切換雷射保險")
 
 try:
