@@ -35,7 +35,7 @@
 | 狀況 | 處理方式 |
 |---|---|
 | ESP32 連不到 WiFi | 改開熱點 `ESP32-Turret`，手機網頁照常控制（只是沒有 MQTT） |
-| ESP32 連不到 Broker／中途斷線 | `connect_mqtt()`、`mqtt_step()` 用 `try/except OSError` 接住，`mqtt_client = None`，10 秒後自動重連；砲台掃描不受影響 |
+| ESP32 連不到 Broker／中途斷線 | `connect_mqtt()`、`mqtt_step()` 用 `try/except mqtt_errors` 接住（斷線、Broker 拒絕登入都算），`mqtt_client = None`，10 秒後自動重連；砲台掃描不受影響 |
 | ESP32 斷電、當機 | Broker 等不到心跳（keepalive 30 秒）就發 LWT `offline`，Dashboard 顯示 🔴 離線 |
 | 收到格式錯誤的指令（例如 `lock=abc`） | `on_message()` 接住 `ValueError`，印出「指令格式錯誤」後忽略 |
 | 電腦端連不到 Broker | `connect_with_retry()` 遞迴重試，等待 1、2、4、8 秒，5 次都失敗才放棄 |

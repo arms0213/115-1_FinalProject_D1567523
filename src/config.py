@@ -3,9 +3,11 @@
 課堂 Broker 要帳密，帳密放在 mqtt_secret.py（已列入 .gitignore，不上傳 GitHub）。
 """
 
+# Broker 的網址和 port（MQTT 預設是 1883）
 BROKER = "mqtt.clearsky.idv.tw"
 PORT = 1883
 
+# 帳密放在另一個檔案；找不到時設成 None，程式不會直接當掉
 try:
     import mqtt_secret
     MQTT_USER = mqtt_secret.MQTT_USER
@@ -28,8 +30,11 @@ DATA_DIR = "data"
 STATUS_CSV = DATA_DIR + "/status.csv"     # 每秒狀態紀錄
 ALERT_CSV = DATA_DIR + "/alerts.csv"      # 入侵事件紀錄
 
+# csv 的欄位順序，第一欄固定是時間
 STATUS_FIELDS = ["time", "mode", "dist", "angle", "tilt", "locked", "laser", "intrusions", "temp", "hum"]
 ALERT_FIELDS = ["time", "angle", "dist", "count"]
 
+# 選單數字 → 送給 ESP32 的模式名稱
 MODES = {"1": "scan", "2": "track", "3": "manual", "4": "stop"}
+# 模式名稱 → 畫面上顯示的中文
 MODE_NAMES = {"scan": "掃描", "track": "警戒追蹤", "manual": "手動遙控", "stop": "停止"}

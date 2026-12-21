@@ -16,9 +16,11 @@ def parse_payload(text):
     回傳：dict；格式錯誤時回傳 None（不讓程式當掉）
     """
     try:
+        # 文字 → Python 資料；格式錯誤會跳到 except
         data = json.loads(text)
     except (json.JSONDecodeError, TypeError):
         return None
+    # 是正確的 JSON 但不是 dict（例如 list），也當作錯誤
     if not isinstance(data, dict):
         return None
     return data
@@ -34,7 +36,9 @@ def make_record(data, fields, now=None):
     """
     if now is None:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    # 先放時間，再把其他欄位一個一個放進去
     record = {"time": now}
+    # [1:] = 從第二個開始，跳過 time
     for name in fields[1:]:
         record[name] = data.get(name, "")
     return record
@@ -49,7 +53,9 @@ def append_csv(path, record, fields):
         folder = os.path.dirname(path)
         if folder != "":
             os.makedirs(folder, exist_ok=True)
+        # 先檢查檔案在不在，決定要不要寫標題列
         new_file = not os.path.exists(path)
+        # "a" = 加在最後面，不會蓋掉舊資料；with 會自動關檔
         with open(path, "a", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fields)
             if new_file:
@@ -63,6 +69,7 @@ def append_csv(path, record, fields):
 
 def load_csv(path):
     """讀取 csv，回傳 list（每一列是一個 dict）；檔案不存在就回傳空 list。"""
+    # 先準備空 list，就算讀檔失敗也有東西可以回傳
     rows = []
     try:
         with open(path, newline="", encoding="utf-8") as f:
@@ -78,6 +85,7 @@ def load_csv(path):
 def to_number(text):
     """把 csv 裡的文字轉成數字；轉不了（空白、None）就回傳 None。"""
     try:
+        # 空字串或 None 會轉換失敗，回傳 None
         return float(text)
     except (TypeError, ValueError):
         return None
@@ -95,16 +103,19 @@ def summarize_alerts(alerts):
         avg_dist  平均入侵距離（cm）
     """
     summary = {"total": 0, "by_hour": {}, "by_day": {}, "nearest": None, "avg_dist": None}
+    # 只收集有效的距離，最後用來算平均和最小值
     dists = []
     for row in alerts:
         summary["total"] += 1
         day = row["time"][:10]                 # "2026-12-18 21:05:33" → "2026-12-18"
         hour = int(row["time"][11:13])          # → 21
+        # .get(day, 0)：第一次出現的日期從 0 開始，再加 1
         summary["by_day"][day] = summary["by_day"].get(day, 0) + 1
         summary["by_hour"][hour] = summary["by_hour"].get(hour, 0) + 1
         d = to_number(row.get("dist"))
         if d is not None:
             dists.append(d)
+    # 避免沒有資料時除以 0
     if len(dists) > 0:
         summary["nearest"] = min(dists)
         summary["avg_dist"] = sum(dists) / len(dists)
@@ -116,6 +127,7 @@ def daily_distance_stats(statuses):
 
     回傳：{"2026-12-18": {"mean": 平均, "min": 最小, "max": 最大, "n": 筆數}, ...}
     """
+    # 第一步：把距離依照日期分組 {日期: [距離, 距離, ...]}
     groups = {}
     for row in statuses:
         d = to_number(row.get("dist"))
@@ -125,6 +137,7 @@ def daily_distance_stats(statuses):
         if day not in groups:
             groups[day] = []
         groups[day].append(d)
+    # 第二步：每一組各自算平均、最小、最大和筆數
     stats = {}
     for day in groups:
         values = groups[day]
@@ -142,11 +155,15 @@ def find_first_after(alerts, target_time, low=0, high=None):
     終止條件：low >= high（範圍只剩 0 個），回傳 low。
     回傳：索引；如果全部都比 target_time 早，回傳 len(alerts)
     """
+    # 第一次呼叫沒給 high，就從整個 list 開始找
     if high is None:
         high = len(alerts)
     if low >= high:                            # 終止條件
         return low
+    # 看正中間那一筆，決定往哪一半找
     mid = (low + high) // 2
     if alerts[mid]["time"] < target_time:      # 時間字串格式固定，可以直接比大小
+        # 中間那筆太早 → 答案在右半邊
         return find_first_after(alerts, target_time, mid + 1, high)
+    # 中間那筆符合 → 答案是它，或在它左邊
     return find_first_after(alerts, target_time, low, mid)

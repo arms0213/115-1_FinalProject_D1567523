@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 
+# 把 src 資料夾加入搜尋路徑，才能 import storage
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import storage
 
@@ -28,12 +29,14 @@ def test_make_record():
 
 def test_csv_round_trip():
     """寫進 csv 再讀出來，內容要一樣；讀不存在的檔案回傳空 list。"""
+    # 用暫存資料夾測試，不會動到真正的紀錄檔
     folder = tempfile.mkdtemp()
     path = os.path.join(folder, "a.csv")
     fields = ["time", "dist"]
     assert storage.append_csv(path, {"time": "t1", "dist": 10}, fields)
     assert storage.append_csv(path, {"time": "t2", "dist": 20}, fields)
     rows = storage.load_csv(path)
+    # csv 讀出來都是文字，所以是 "20" 不是 20
     assert len(rows) == 2 and rows[1]["dist"] == "20"
     assert storage.load_csv(os.path.join(folder, "none.csv")) == []
 
@@ -64,6 +67,7 @@ def test_daily_distance_stats():
 def test_find_first_after():
     """遞迴二分搜尋：結果要跟一個一個找的答案一樣。"""
     alerts = [{"time": f"2026-12-{d:02d} 12:00:00"} for d in [15, 16, 16, 18, 20]]
+    # 測五種情況：比全部早、有重複、在中間、最後一筆、比全部晚
     for target in ["2026-12-14", "2026-12-16", "2026-12-17", "2026-12-20", "2026-12-21"]:
         answer = 0
         while answer < len(alerts) and alerts[answer]["time"] < target:
@@ -73,6 +77,7 @@ def test_find_first_after():
 
 
 if __name__ == "__main__":
+    # assert 不成立時程式會停下來並顯示錯誤；全部通過才會印最後一行
     tests = [test_parse_payload, test_make_record, test_csv_round_trip,
              test_summarize_alerts, test_daily_distance_stats, test_find_first_after]
     for t in tests:
