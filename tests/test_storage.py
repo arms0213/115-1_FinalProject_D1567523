@@ -64,22 +64,10 @@ def test_daily_distance_stats():
     assert s["2026-12-18"] == {"mean": 20, "min": 10, "max": 30, "n": 2}
 
 
-def test_find_first_after():
-    """遞迴二分搜尋：結果要跟一個一個找的答案一樣。"""
-    alerts = [{"time": f"2026-12-{d:02d} 12:00:00"} for d in [15, 16, 16, 18, 20]]
-    # 測五種情況：比全部早、有重複、在中間、最後一筆、比全部晚
-    for target in ["2026-12-14", "2026-12-16", "2026-12-17", "2026-12-20", "2026-12-21"]:
-        answer = 0
-        while answer < len(alerts) and alerts[answer]["time"] < target:
-            answer += 1                                   # 一個一個找（對拍用）
-        assert storage.find_first_after(alerts, target) == answer, target
-    assert storage.find_first_after([], "2026-12-18") == 0
-
-
 if __name__ == "__main__":
     # assert 不成立時程式會停下來並顯示錯誤；全部通過才會印最後一行
     tests = [test_parse_payload, test_make_record, test_csv_round_trip,
-             test_summarize_alerts, test_daily_distance_stats, test_find_first_after]
+             test_summarize_alerts, test_daily_distance_stats]
     for t in tests:
         t()
         print(f"✅ {t.__name__}")

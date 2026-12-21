@@ -31,10 +31,10 @@ STATUS_CSV = DATA_DIR + "/status.csv"     # 每秒狀態紀錄
 ALERT_CSV = DATA_DIR + "/alerts.csv"      # 入侵事件紀錄
 
 # csv 的欄位順序，第一欄固定是時間
-STATUS_FIELDS = ["time", "mode", "dist", "angle", "tilt", "locked", "laser", "intrusions", "temp", "hum"]
+STATUS_FIELDS = ["time", "mode", "dist", "angle", "locked", "laser", "intrusions", "temp", "hum"]
 ALERT_FIELDS = ["time", "angle", "dist", "count"]
 
 # 選單數字 → 送給 ESP32 的模式名稱
-MODES = {"1": "scan", "2": "track", "3": "manual", "4": "stop"}
+MODES = {"1": "scan", "2": "track", "3": "stop"}
 # 模式名稱 → 畫面上顯示的中文
-MODE_NAMES = {"scan": "掃描", "track": "警戒追蹤", "manual": "手動遙控", "stop": "停止"}
+MODE_NAMES = {"scan": "掃描", "track": "警戒追蹤", "stop": "停止"}

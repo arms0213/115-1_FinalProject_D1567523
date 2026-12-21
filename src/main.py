@@ -80,11 +80,9 @@ def do_summary():
     print(f"最常被入侵的時段：{busiest:02d}:00~{busiest:02d}:59"
           f"（{summary['by_hour'][busiest]} 次）")
 
-    # 遞迴二分搜尋：今天開始的第一筆在哪裡 → 算出今天有幾次
+    # 從每天次數裡查今天；今天還沒有入侵就用 0
     today = datetime.now().strftime("%Y-%m-%d")
-    # 總筆數 - 今天第一筆的位置 = 今天的次數
-    first = storage.find_first_after(alerts, today)
-    print(f"今天（{today}）的入侵：{len(alerts) - first} 次")
+    print(f"今天（{today}）的入侵：{summary['by_day'].get(today, 0)} 次")
 
     statuses = storage.load_csv(config.STATUS_CSV)
     stats = storage.daily_distance_stats(statuses)
@@ -98,16 +96,16 @@ def do_summary():
 
 def do_command():
     """選單 3：選一個指令送給 ESP32。"""
-    print(" 1. 掃描  2. 警戒追蹤  3. 手動遙控  4. 停止")
-    print(" 5. 靜音  6. 開聲音    7. 改警戒距離")
+    print(" 1. 掃描  2. 警戒追蹤  3. 停止")
+    print(" 4. 靜音  5. 開聲音    6. 改警戒距離")
     # 把選項轉成 ESP32 看得懂的指令文字
-    choice = ask_int("請選擇 (1~7)：", 1, 7)
-    # 1~4 都是切換模式，直接查 config.MODES
-    if choice <= 4:
+    choice = ask_int("請選擇 (1~6)：", 1, 6)
+    # 1~3 都是切換模式，直接查 config.MODES
+    if choice <= 3:
         command = "mode=" + config.MODES[str(choice)]
-    elif choice == 5:
+    elif choice == 4:
         command = "mute=1"
-    elif choice == 6:
+    elif choice == 5:
         command = "mute=0"
     else:
         cm = ask_int("警戒距離幾公分？(10~80)：", 10, 80)
@@ -149,7 +147,7 @@ def do_demo_data():
         for i in range(random.randint(3, 8)):
             hour = random.choice([8, 12, 13, 18, 19, 20, 21, 22])
             times.append(f"{day} {hour:02d}:{random.randint(0, 59):02d}:{random.randint(0, 59):02d}")
-        times.sort()                           # 依時間排好，二分搜尋才找得到
+        times.sort()                           # 依時間排好
         for t in times:
             count += 1
             # 角度是 3 的倍數，距離 12~39 公分（小於警戒距離 40）
@@ -159,7 +157,7 @@ def do_demo_data():
         # 每天再產生 60 筆狀態紀錄
         for i in range(60):
             t = f"{day} {random.randint(0, 23):02d}:{random.randint(0, 59):02d}:00"
-            status = {"mode": "track", "dist": random.randint(15, 99), "angle": 90, "tilt": 90,
+            status = {"mode": "track", "dist": random.randint(15, 99), "angle": 90,
                       "locked": False, "laser": 0, "intrusions": count}
             storage.append_csv(config.STATUS_CSV, storage.make_record(status, config.STATUS_FIELDS, t),
                                config.STATUS_FIELDS)

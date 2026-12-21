@@ -21,7 +21,7 @@ def parse_payload(text):
     except (json.JSONDecodeError, TypeError):
         return None
     # 是正確的 JSON 但不是 dict（例如 list），也當作錯誤
-    if not isinstance(data, dict):
+    if type(data) != dict:
         return None
     return data
 
@@ -144,26 +144,3 @@ def daily_distance_stats(statuses):
         stats[day] = {"mean": sum(values) / len(values), "min": min(values),
                       "max": max(values), "n": len(values)}
     return stats
-
-
-def find_first_after(alerts, target_time, low=0, high=None):
-    """遞迴二分搜尋：在「依時間排序」的入侵紀錄裡，找第一筆時間 >= target_time 的位置。
-
-    為什麼用遞迴：每次把搜尋範圍切一半，「在左半邊找」和「在右半邊找」
-    跟原本的問題一模一樣，只是範圍變小，所以很適合用遞迴寫。
-
-    終止條件：low >= high（範圍只剩 0 個），回傳 low。
-    回傳：索引；如果全部都比 target_time 早，回傳 len(alerts)
-    """
-    # 第一次呼叫沒給 high，就從整個 list 開始找
-    if high is None:
-        high = len(alerts)
-    if low >= high:                            # 終止條件
-        return low
-    # 看正中間那一筆，決定往哪一半找
-    mid = (low + high) // 2
-    if alerts[mid]["time"] < target_time:      # 時間字串格式固定，可以直接比大小
-        # 中間那筆太早 → 答案在右半邊
-        return find_first_after(alerts, target_time, mid + 1, high)
-    # 中間那筆符合 → 答案是它，或在它左邊
-    return find_first_after(alerts, target_time, low, mid)
